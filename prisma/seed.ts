@@ -1,7 +1,9 @@
 /**
  * 種子腳本（本機開發用）：
  *  - 管理員帳號由環境變數 ADMIN_EMAIL / ADMIN_PASSWORD 指定（預設示範值）
- *  - 示範分錄（9 筆）僅在「非 production」環境灌入
+ *  - 最高權限空白帳號由 SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD 指定（預設 admin@admin.com / 12345678），
+ *    掛在全新空白公司（管理公司，ACTIVE），無任何分錄
+ *  - 示範分錄（8 筆）僅在「非 production」環境灌入
  *  - 正式環境請使用 /setup 一次性安裝頁（或 db seed 只會建立乾淨的 admin + 公司 + 科目表）
  */
 import { prisma } from "../src/server/db";
@@ -14,6 +16,8 @@ import bcrypt from "bcryptjs";
 const IS_PROD = process.env.NODE_ENV === "production";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@bizops.dev";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "Admin@123456";
+const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL ?? "admin@admin.com";
+const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD ?? "12345678";
 
 /** 示範分錄（全部借貸平衡，僅開發環境灌入） */
 const SAMPLE_ENTRIES = [
@@ -113,6 +117,18 @@ async function main() {
     });
   }
 
+  // 最高權限空白帳號（全環境建立，掛在全新空白公司）
+  const superAdmin = await prisma.user.upsert({
+    where: { email: SUPER_ADMIN_EMAIL },
+    update: {},
+    create: {
+      email: SUPER_ADMIN_EMAIL,
+      passwordHash: await bcrypt.hash(SUPER_ADMIN_PASSWORD, 12),
+      name: "Admin",
+      emailVerified: new Date(),
+    },
+  });
+
   // --- 公司 ---
   let company = await prisma.company.findUnique({ where: { code: "DEMO" } });
   if (!company) {
@@ -153,6 +169,38 @@ async function main() {
       where: { companyId_code: { companyId: company.id, code: a.code } },
       update: {},
       create: { companyId: company.id, ...a },
+    });
+  }
+
+  // --- 最高權限帳號的空白公司（ACTIVE，無任何分錄） ---
+  let blankCompany = await prisma.company.findUnique({ where: { code: "ADMIN" } });
+  if (!blankCompany) {
+    blankCompany = await prisma.company.create({
+      // 空白公司視為已付費（ACTIVE），超級admin 免付款立即全功能
+      data: {
+        name: "管理公司",
+        code: "ADMIN",
+        genesisHash: "pending",
+        subscriptionStatus: "ACTIVE",
+      },
+    });
+  }
+  if (blankCompany.genesisHash === "pending") {
+    blankCompany = await prisma.company.update({
+      where: { id: blankCompany.id },
+      data: { genesisHash: genesisHash(blankCompany.id) },
+    });
+  }
+  await prisma.userCompany.upsert({
+    where: { userId_companyId: { userId: superAdmin.id, companyId: blankCompany.id } },
+    update: {},
+    create: { userId: superAdmin.id, companyId: blankCompany.id, role: "OWNER" },
+  });
+  for (const a of STANDARD_CHART) {
+    await prisma.accountChart.upsert({
+      where: { companyId_code: { companyId: blankCompany.id, code: a.code } },
+      update: {},
+      create: { companyId: blankCompany.id, ...a },
     });
   }
 
@@ -216,7 +264,8 @@ async function main() {
   }
 
   console.log("✅ 種子完成。登入帳號：");
-  console.log(`   ${ADMIN_EMAIL} / ${ADMIN_PASSWORD} (OWNER)`);
+  console.log(`   ${ADMIN_EMAIL} / ${ADMIN_PASSWORD} (OWNER，示範公司)`);
+  console.log(`   ${SUPER_ADMIN_EMAIL} / ${SUPER_ADMIN_PASSWORD} (OWNER，空白管理公司)`);
   if (!IS_PROD) console.log("   accountant@bizops.dev / Accountant@123456 (ACCOUNTANT)");
 }
 
