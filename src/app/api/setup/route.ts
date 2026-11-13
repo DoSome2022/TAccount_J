@@ -60,6 +60,12 @@ export async function POST(req: NextRequest) {
         name: companyName,
         code: companyCode,
       });
+      // 首次安裝的公司直接啟用訂閱：超級admin（OWNER）免付款即可立即使用全部功能，
+      // 否則會被 dashboard layout 的訂閱閘門強制導向付款頁
+      await tx.company.update({
+        where: { id: company.id },
+        data: { subscriptionStatus: "ACTIVE" },
+      });
       const user = await tx.user.create({
         data: {
           email,
