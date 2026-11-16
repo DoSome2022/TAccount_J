@@ -6,14 +6,16 @@ import { useEffect, useState } from "react";
 
 export type ShellCompany = { companyId: string; name: string; code: string; role: string };
 
-const NAV = [
+const NAV: { href: string; label: string; external?: boolean }[] = [
   { href: "/dashboard", label: "儀表板" },
-  { href: "/dashboard/entries/new", label: "新增分錄" },
-  { href: "/dashboard/entries", label: "分錄列表" },
+  { href: "/dashboard/entries/new", label: "入帳（Voucher）" },
+  { href: "/dashboard/entries", label: "日記簿" },
   { href: "/dashboard/drafts", label: "草稿（本地）" },
   { href: "/dashboard/ledger", label: "試算表" },
   { href: "/dashboard/reports", label: "報表" },
+  { href: "/dashboard/taccount", label: "T Account" },
   { href: "/dashboard/verify", label: "防竄改校驗" },
+  { href: "/dashboard/documents", label: "單據" },
 ];
 
 export function Shell({
@@ -105,6 +107,8 @@ export function Shell({
             <Link
               key={item.href}
               href={item.href}
+              target={item.external ? "_blank" : undefined}
+              rel={item.external ? "noopener noreferrer" : undefined}
               className={`px-3 py-2 text-sm whitespace-nowrap ${
                 pathname === item.href
                   ? "bg-slate-100 text-slate-900 rounded-t-lg font-medium"

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
+import { defaultFilter, resolveRange } from "@/lib/period-range";
+import { PeriodFilterBar } from "@/components/period-filter";
 
 const TYPE_LABEL: Record<string, string> = {
   ASSET: "資產",
@@ -14,9 +16,13 @@ const TYPE_LABEL: Record<string, string> = {
 
 /** 試算表：逐筆交易檢視（每筆分錄顯示借/貸對應科目），科目彙總收合於下方 */
 export function TrialBalance() {
-  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
-  const q = trpc.ledger.entriesByPeriod.useQuery({ period });
-  const summary = trpc.ledger.trialBalance.useQuery({ period });
+  const [filter, setFilter] = useState(() => defaultFilter());
+  const range = resolveRange(filter);
+  const q = trpc.ledger.entriesByPeriod.useQuery({
+    startPeriod: range.startPeriod,
+    endPeriod: range.endPeriod,
+  });
+  const summary = trpc.ledger.trialBalance.useQuery({ period: range.endPeriod });
 
   const entries = q.data?.entries;
   const totals = useMemo(() => {
@@ -40,16 +46,7 @@ export function TrialBalance() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <label className="text-sm text-slate-600">期別</label>
-        <input
-          type="month"
-          value={period}
-          onChange={(e) => setPeriod(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-        />
-        <span className="text-xs text-slate-400">逐筆交易（單期索引查詢，無全表掃描）</span>
-      </div>
+      <PeriodFilterBar value={filter} onChange={setFilter} />
 
       {q.isLoading ? (
         <p className="text-sm text-slate-500">載入中…</p>
@@ -81,7 +78,6 @@ export function TrialBalance() {
                 const creditLines = e.lines.filter((l) => Number(l.credit) > 0);
                 return (
                   <tbody key={e.entryNo}>
-                    {/* 交易標頭列 */}
                     <tr className="bg-slate-100/60">
                       <td
                         colSpan={4}

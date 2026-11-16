@@ -81,7 +81,7 @@ export function DashboardOverview() {
           <h2 className="font-semibold">最近分錄</h2>
           <div className="space-x-3">
             <Link href="/dashboard/entries/new" className="text-sm text-blue-600 hover:underline">
-              新增分錄 →
+              入帳（Voucher） →
             </Link>
             <Link href="/dashboard/entries" className="text-sm text-blue-600 hover:underline">
               全部 →

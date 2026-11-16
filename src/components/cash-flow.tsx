@@ -43,12 +43,12 @@ function AmountSection({
 }
 
 /** 現金流量表（直接法）：與資產負債表/損益表共用期別 */
-export function CashFlow({ period }: { period: string }) {
-  const q = trpc.ledger.cashFlow.useQuery({ period });
+export function CashFlow({ startPeriod, endPeriod }: { startPeriod: string; endPeriod: string }) {
+  const q = trpc.ledger.cashFlow.useQuery({ startPeriod, endPeriod });
 
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-6">
-      <h2 className="font-semibold mb-4">現金流量表（{q.data?.period ?? period}，直接法）</h2>
+      <h2 className="font-semibold mb-4">現金流量表（{q.data?.startPeriod ?? startPeriod} ~ {q.data?.endPeriod ?? endPeriod}，直接法）</h2>
       {q.isLoading ? (
         <p className="text-sm text-slate-500">載入中…</p>
       ) : q.error ? (

@@ -82,7 +82,7 @@ services:
       - "${NPM_HTTPS_PORT:-443}:443"
       # 管理介面預設只綁 loopback，透過 SSH 隧道存取。
       # 若要用 VPN 直連，覆寫 NPM_ADMIN_BIND（並在雲端防火牆限制來源）。
-      - "${NPM_ADMIN_BIND:-127.0.0.1}:${NPM_ADMIN_PORT:-81}:81"
+      - "${NPM_ADMIN_BIND:-127.0.0.1}:${NPM_ADMIN_PORT:-8181}:81"
     volumes:
       - ./data/npm/data:/data
       - ./data/npm/letsencrypt:/etc/letsencrypt
