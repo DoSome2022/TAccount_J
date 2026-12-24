@@ -133,6 +133,16 @@ export function Shell({
           {isAdmin && (
             <>
               <Link
+                href="/dashboard/approvals"
+                className={`px-3 py-2 text-sm whitespace-nowrap ${
+                  pathname.startsWith("/dashboard/approvals")
+                    ? "bg-slate-100 text-slate-900 rounded-t-lg font-medium"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                待批核
+              </Link>
+              <Link
                 href="/dashboard/admin/users"
                 className={`px-3 py-2 text-sm whitespace-nowrap ${
                   pathname.startsWith("/dashboard/admin/users")

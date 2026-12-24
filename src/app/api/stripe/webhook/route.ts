@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/server/db";
+import { emitIntegrationEvent } from "@/server/integration/events";
 import { getStripe, getStripeWebhookSecret } from "@/server/stripe";
 
 /** Stripe 訂閱狀態 → 系統狀態（無試用期；三種可付費狀態歸 PAST_DUE） */
@@ -73,8 +74,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true, ignored: "unknown-company" });
     }
 
-    await prisma.$transaction([
-      prisma.company.update({
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.company.update({
         where: { id: company.id },
         data: {
           ...(customerId && !company.stripeCustomerId ? { stripeCustomerId: customerId } : {}),
@@ -82,8 +83,9 @@ export async function POST(req: NextRequest) {
           ...(nextStatus ? { subscriptionStatus: nextStatus } : {}),
           ...(currentPeriodEnd ? { currentPeriodEnd } : {}),
         },
-      }),
-      prisma.auditLog.create({
+        select: { subscriptionStatus: true, currentPeriodEnd: true },
+      });
+      await tx.auditLog.create({
         data: {
           companyId: company.id,
           userId: null, // 系統事件（Stripe webhook），無登入操作者
@@ -93,8 +95,19 @@ export async function POST(req: NextRequest) {
           details: { event: type, status: nextStatus ?? company.subscriptionStatus },
           ip: req.headers.get("x-forwarded-for") ?? null,
         },
-      }),
-    ]);
+      });
+      await emitIntegrationEvent(tx, {
+        companyId: company.id,
+        eventType: "subscription.changed",
+        entity: "Company",
+        entityId: company.id,
+        payload: {
+          subscriptionStatus: updated.subscriptionStatus,
+          currentPeriodEnd: updated.currentPeriodEnd?.toISOString() ?? null,
+          active: updated.subscriptionStatus === "ACTIVE",
+        },
+      });
+    });
 
     return NextResponse.json({ received: true });
   } catch (e) {

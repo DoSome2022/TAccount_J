@@ -8,6 +8,7 @@ import { companyRouter } from "@/server/trpc/routers/company";
 import { ledgerRouter } from "@/server/trpc/routers/ledger";
 import { auditRouter } from "@/server/trpc/routers/audit";
 import { userRouter } from "@/server/trpc/routers/user";
+import { approvalRouter } from "@/server/trpc/routers/approval";
 
 export const appRouter = router({
   draft: draftRouter,
@@ -19,6 +20,7 @@ export const appRouter = router({
   ledger: ledgerRouter,
   audit: auditRouter,
   user: userRouter,
+  approval: approvalRouter,
 });
 
 export type AppRouter = typeof appRouter;

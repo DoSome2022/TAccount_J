@@ -8,9 +8,10 @@ import {
   periodOf,
 } from "@/server/accounting";
 import { applyEntryToSnapshots, entryDeltas } from "@/server/snapshots";
+import { emitIntegrationEvent } from "@/server/integration/events";
 
 export class PostingError extends Error {
-  code: "UNBALANCED" | "INVALID_ACCOUNT" | "CHAIN_CONFLICT" | "NOT_FOUND";
+  code: "UNBALANCED" | "INVALID_ACCOUNT" | "CHAIN_CONFLICT" | "NOT_FOUND" | "PERIOD_CLOSED";
   constructor(code: PostingError["code"], msg: string) {
     super(msg);
     this.code = code;
@@ -64,6 +65,13 @@ export async function postEntry(input: {
   description: string;
   lines: LineInput[];
   ip?: string | null;
+  sourceSystem?: string | null;
+  sourceEntryId?: string | null;
+  sourceType?: string | null;
+  sourceNumber?: string | null;
+  externalActor?: string | null;
+  partyId?: string | null;
+  emitEvent?: boolean;
 }): Promise<PostEntryResult> {
   validateEntry(input);
 
@@ -94,6 +102,17 @@ export async function postEntry(input: {
           select: { genesisHash: true },
         });
 
+        // 期間鎖定檢查（月結／年結後不可再寫入分錄）
+        const periodLock = await tx.periodLock.findUnique({
+          where: {
+            companyId_period: { companyId: input.companyId, period },
+          },
+          select: { id: true },
+        });
+        if (periodLock) {
+          throw new PostingError("PERIOD_CLOSED", `期間 ${period} 已結帳鎖定，不可再入帳`);
+        }
+
         // 取得鏈尾
         const last = await tx.journalEntry.findFirst({
           where: { companyId: input.companyId },
@@ -121,6 +140,12 @@ export async function postEntry(input: {
             hash,
             prevHash,
             createdById: input.userId,
+            sourceSystem: input.sourceSystem ?? null,
+            sourceEntryId: input.sourceEntryId ?? null,
+            sourceType: input.sourceType ?? null,
+            sourceNumber: input.sourceNumber ?? null,
+            externalActor: input.externalActor ?? null,
+            partyId: input.partyId ?? null,
             lines: {
               create: input.lines.map((l) => ({
                 companyId: input.companyId,
@@ -165,10 +190,40 @@ export async function postEntry(input: {
                   new Prisma.Decimal(0),
                 )
                 .toString(),
+              sourceSystem: input.sourceSystem ?? null,
+              sourceEntryId: input.sourceEntryId ?? null,
+              sourceType: input.sourceType ?? null,
+              sourceNumber: input.sourceNumber ?? null,
             },
             ip: input.ip,
+            sourceSystem: input.sourceSystem ?? null,
+            externalActor: input.externalActor ?? null,
+            externalEntityId: input.sourceEntryId ?? null,
           },
         });
+
+        if (input.emitEvent !== false) {
+          await emitIntegrationEvent(tx, {
+            companyId: input.companyId,
+            eventType: "journal.posted",
+            entity: "JournalEntry",
+            entityId: entry.id,
+            payload: {
+              entryId: entry.id,
+              entryNo,
+              hash,
+              prevHash,
+              entryDate: input.entryDate,
+              description: input.description,
+              sourceSystem: input.sourceSystem ?? null,
+              sourceEntryId: input.sourceEntryId ?? null,
+              sourceType: input.sourceType ?? null,
+              sourceNumber: input.sourceNumber ?? null,
+              partyId: input.partyId ?? null,
+              externalActor: input.externalActor ?? null,
+            },
+          });
+        }
 
         return { entryId: entry.id, entryNo, hash, prevHash };
       });
@@ -196,6 +251,9 @@ export async function voidEntry(input: {
   userId: string;
   entryId: string;
   ip?: string | null;
+  sourceSystem?: string | null;
+  sourceEntryId?: string | null;
+  externalActor?: string | null;
 }): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM companies WHERE id = ${input.companyId} FOR UPDATE`;
@@ -226,8 +284,31 @@ export async function voidEntry(input: {
         action: "JOURNAL_VOID",
         entity: "JournalEntry",
         entityId: entry.id,
-        details: { entryNo: entry.entryNo, hash: entry.hash },
+        details: {
+          entryNo: entry.entryNo,
+          hash: entry.hash,
+          sourceSystem: entry.sourceSystem ?? input.sourceSystem ?? null,
+          sourceEntryId: entry.sourceEntryId ?? input.sourceEntryId ?? null,
+        },
         ip: input.ip,
+        sourceSystem: entry.sourceSystem ?? input.sourceSystem ?? null,
+        externalActor: input.externalActor ?? null,
+        externalEntityId: entry.sourceEntryId ?? input.sourceEntryId ?? null,
+      },
+    });
+    await emitIntegrationEvent(tx, {
+      companyId: input.companyId,
+      eventType: "journal.voided",
+      entity: "JournalEntry",
+      entityId: entry.id,
+      payload: {
+        entryId: entry.id,
+        entryNo: entry.entryNo,
+        hash: entry.hash,
+        sourceSystem: entry.sourceSystem ?? null,
+        sourceEntryId: entry.sourceEntryId ?? null,
+        sourceNumber: entry.sourceNumber ?? null,
+        externalActor: input.externalActor ?? null,
       },
     });
   });

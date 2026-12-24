@@ -54,12 +54,36 @@ enum SubscriptionStatus {
   INACTIVE // 尚未訂閱（新公司預設；無試用期）
 }
 
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
+enum IntegrationEventStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+enum PendingEntryStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BankTransactionStatus {
+  UNMATCHED
+  MATCHED
+}
+
 // ---------- 使用者 ----------
 model User {
   id           String    @id @default(cuid())
   email        String    @unique
   passwordHash String?
   name         String?
+  phone        String?   @unique
   emailVerified DateTime?
   image        String?
   // MFA (TOTP)：secret 以 AES-256-GCM 加密後儲存，明文永不落庫
@@ -98,6 +122,9 @@ model Company {
   stripeSubscriptionId String?            @unique
   subscriptionStatus   SubscriptionStatus @default(INACTIVE)
   currentPeriodEnd     DateTime?
+  // Integration settings (claudecode-accounting ↔ TAccounts)
+  externalCompanyCode            String? @unique
+  requireApprovalForIntegration  Boolean @default(false)
 
   users           UserCompany[]
   accounts        AccountChart[]
@@ -106,6 +133,14 @@ model Company {
   auditLogs       AuditLog[]
   invitations     Invitation[]
   drafts          EncryptedDraft[]
+  apiClients      ApiClient[]
+  accountMappings AccountMapping[]
+  parties         Party[]
+  documents       DocumentRecord[]
+  integrationEvents IntegrationEvent[]
+  periodLocks     PeriodLock[]
+  pendingEntries  PendingJournalEntry[]
+  bankTransactions BankTransaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -183,14 +218,26 @@ model JournalEntry {
   prevHash    String // 上一筆 hash（第一筆 = 公司 genesisHash）
   createdById String
 
+  // Integration / source document tracing (nullable for web-created entries)
+  sourceSystem  String? // e.g. "claudecode"
+  sourceEntryId String? // idempotency key from source system
+  sourceType    String? // invoice / receipt / bill / payment / credit_note / opening / bank_recon ...
+  sourceNumber  String? // INV-..., RCT-..., BILL-...
+  externalActor String? // WhatsApp phone / group / external user id
+  partyId       String?
+
   company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   createdBy User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  party     Party?        @relation(fields: [partyId], references: [id], onDelete: SetNull)
   lines     JournalLine[]
+  bankTransactions BankTransaction[] @relation("BankTxnMatch")
 
   createdAt DateTime @default(now())
 
+  @@unique([companyId, sourceSystem, sourceEntryId])
   @@unique([companyId, entryNo])
   @@index([companyId, entryDate])
+  @@index([companyId, partyId])
   @@map("journal_entries")
 }
 
@@ -254,6 +301,10 @@ model AuditLog {
   entityId  String?
   details   Json?
   ip        String?
+  // External integration actor (claudecode-accounting)
+  sourceSystem       String?
+  externalActor      String?
+  externalEntityId   String?
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -286,4 +337,173 @@ model EncryptedDraft {
   @@index([userId, updatedAt])
   updatedAt DateTime @updatedAt
   @@map("encrypted_drafts")
+}
+
+
+// ---------- Integration: API client (per-company key + HMAC secret) ----------
+model ApiClient {
+  id         String   @id @default(cuid())
+  companyId  String
+  name       String
+  keyId      String   @unique
+  secretEnc  Json // AES-256-GCM { iv, tag, ciphertext }
+  webhookUrl String?
+  active     Boolean  @default(true)
+  lastUsedAt DateTime?
+  createdBy  String?
+  createdAt  DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("api_clients")
+}
+
+// ---------- Integration: account code mapping (sourceSystem code -> TAccounts code) ----------
+model AccountMapping {
+  id           String   @id @default(cuid())
+  companyId    String
+  sourceSystem String
+  sourceCode   String
+  targetCode   String
+  createdAt    DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, sourceSystem, sourceCode])
+  @@index([companyId, sourceSystem])
+  @@map("account_mappings")
+}
+
+// ---------- Parties (customers / suppliers) ----------
+model Party {
+  id         String    @id @default(cuid())
+  companyId  String
+  externalId String?
+  partyNo    String?
+  name       String
+  type       PartyType @default(CUSTOMER)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  journalEntries JournalEntry[]
+  documents      DocumentRecord[]
+
+  @@unique([companyId, externalId])
+  @@index([companyId])
+  @@map("parties")
+}
+
+// ---------- Document registry (metadata for Dropbox-stored documents) ----------
+model DocumentRecord {
+  id            String   @id @default(cuid())
+  companyId     String
+  documentType  String // quote / invoice / receipt / bill / credit_note / other
+  documentNo    String?
+  fileName      String
+  mimeType      String?
+  sizeBytes     Int?
+  sha256        String
+  dropboxPath   String
+  sourceSystem  String?
+  sourceId      String?
+  partyId       String?
+  entryId       String?
+  externalActor String?
+  createdAt     DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  party   Party?  @relation(fields: [partyId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, sha256])
+  @@index([companyId, documentType])
+  @@index([companyId, documentNo])
+  @@index([companyId, entryId])
+  @@map("document_records")
+}
+
+// ---------- Integration event outbox (webhooks) ----------
+model IntegrationEvent {
+  id          String                 @id @default(cuid())
+  companyId   String
+  eventType   String
+  entity      String
+  entityId    String?
+  payload     Json
+  status      IntegrationEventStatus @default(PENDING)
+  attempts    Int                    @default(0)
+  lastError   String?
+  createdAt   DateTime               @default(now())
+  deliveredAt DateTime?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([status, createdAt])
+  @@map("integration_events")
+}
+
+
+// ---------- Period lock (closed accounting period) ----------
+model PeriodLock {
+  id         String   @id @default(cuid())
+  companyId  String
+  period     String // YYYY-MM
+  note       String?
+  lockedById String?
+  lockedAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, period])
+  @@index([companyId])
+  @@map("period_locks")
+}
+
+// ---------- Pending integration journal entries (approval workflow) ----------
+model PendingJournalEntry {
+  id                  String             @id @default(cuid())
+  companyId           String
+  sourceSystem        String
+  sourceEntryId       String
+  payload             Json // validated lines + metadata
+  status              PendingEntryStatus @default(PENDING)
+  submittedByExternal String?
+  reviewedById        String?
+  reviewNote          String?
+  postedEntryId       String?
+  createdAt           DateTime           @default(now())
+  reviewedAt          DateTime?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, sourceSystem, sourceEntryId])
+  @@index([companyId, status])
+  @@map("pending_journal_entries")
+}
+
+// ---------- Bank statement transactions (bank reconciliation) ----------
+model BankTransaction {
+  id             String                @id @default(cuid())
+  companyId      String
+  sourceSystem   String                @default("claudecode")
+  externalId     String
+  txnDate        DateTime              @db.Date
+  description    String
+  amount         Decimal               @db.Decimal(18, 2) // positive = money in, negative = money out
+  reference      String?
+  status         BankTransactionStatus @default(UNMATCHED)
+  matchedEntryId String?
+  matchedAt      DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  matchedEntry JournalEntry? @relation("BankTxnMatch", fields: [matchedEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, sourceSystem, externalId])
+  @@index([companyId, txnDate])
+  @@index([companyId, status])
+  @@map("bank_transactions")
 }
