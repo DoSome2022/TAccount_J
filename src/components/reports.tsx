@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
+import { CashFlow } from "@/components/cash-flow";
+import { defaultFilter, resolveRange } from "@/lib/period-range";
+import { PeriodFilterBar } from "@/components/period-filter";
 
 function fmt(n: unknown): string {
   return Number(n).toLocaleString(undefined, { minimumFractionDigits: 2 });
@@ -9,26 +12,22 @@ function fmt(n: unknown): string {
 
 /** 資產負債表 + 損益表（快照增量模型產出，含會計恆等式驗證） */
 export function Reports() {
-  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
-  const bs = trpc.ledger.balanceSheet.useQuery({ period });
-  const is = trpc.ledger.incomeStatement.useQuery({ period });
+  const [filter, setFilter] = useState(() => defaultFilter());
+  const range = resolveRange(filter);
+  const bs = trpc.ledger.balanceSheet.useQuery({ period: range.endPeriod });
+  const is = trpc.ledger.incomeStatement.useQuery({
+    startPeriod: range.startPeriod,
+    endPeriod: range.endPeriod,
+  });
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <label className="text-sm text-slate-600">期別</label>
-        <input
-          type="month"
-          value={period}
-          onChange={(e) => setPeriod(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-        />
-      </div>
+      <PeriodFilterBar value={filter} onChange={setFilter} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* 資產負債表 */}
         <section className="bg-white rounded-xl border border-slate-200 p-6">
-          <h2 className="font-semibold mb-4">資產負債表（{bs.data?.period ?? period}）</h2>
+          <h2 className="font-semibold mb-4">資產負債表（截至 {range.endPeriod}）</h2>
           {bs.isLoading ? (
             <p className="text-sm text-slate-500">載入中…</p>
           ) : bs.data ? (
@@ -113,7 +112,7 @@ export function Reports() {
 
         {/* 損益表 */}
         <section className="bg-white rounded-xl border border-slate-200 p-6">
-          <h2 className="font-semibold mb-4">損益表（{is.data?.period ?? period} 本期）</h2>
+          <h2 className="font-semibold mb-4">損益表（{range.startPeriod} ~ {range.endPeriod}）</h2>
           {is.isLoading ? (
             <p className="text-sm text-slate-500">載入中…</p>
           ) : is.data ? (
@@ -172,6 +171,9 @@ export function Reports() {
           ) : null}
         </section>
       </div>
+
+      {/* 現金流量表（全寬） */}
+      <CashFlow startPeriod={range.startPeriod} endPeriod={range.endPeriod} />
     </div>
   );
 }

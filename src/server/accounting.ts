@@ -80,10 +80,14 @@ export function computeEntryHash(prevHash: string, canonicalData: string): strin
   return sha256Hex(`${prevHash}${canonicalData}`);
 }
 
-/** 期別字串：YYYY-MM */
+/**
+ * 期別字串：YYYY-MM
+ * 用 UTC getter：本系統 entryDate 一律以 UTC 午夜儲存/查詢（見 posting.ts），
+ * 若用 local getter，伺服器在負時區會把期別算錯一個月。
+ */
 export function periodOf(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
   return `${y}-${m}`;
 }
 

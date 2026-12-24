@@ -226,7 +226,7 @@ export function EntryForm({ draftId }: { draftId?: string }) {
             onClick={() => router.push("/dashboard/entries")}
             className="rounded-lg bg-blue-600 text-white px-4 py-2 text-sm hover:bg-blue-700"
           >
-            查看分錄列表
+            查看日記簿
           </button>
         </div>
       </div>
@@ -242,7 +242,7 @@ export function EntryForm({ draftId }: { draftId?: string }) {
             <input
               type="date"
               {...register("entryDate")}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg text-slate-900 border border-slate-300 px-3 py-2 text-sm"
             />
             {errors.entryDate && <p className="text-xs text-red-600 mt-1">{errors.entryDate.message}</p>}
           </div>
@@ -250,7 +250,7 @@ export function EntryForm({ draftId }: { draftId?: string }) {
             <label className="block text-sm font-medium text-slate-700 mb-1">摘要</label>
             <input
               {...register("description")}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg text-slate-900 border border-slate-300 px-3 py-2 text-sm"
               placeholder="例：十月辦公室租金"
             />
             {errors.description && (
@@ -275,7 +275,7 @@ export function EntryForm({ draftId }: { draftId?: string }) {
                   <td className="py-2 pr-2">
                     <select
                       {...register(`lines.${i}.accountCode`)}
-                      className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+                      className="w-full rounded-lg text-slate-900 border border-slate-300 px-2 py-1.5 text-sm"
                     >
                       <option value="">選擇科目…</option>
                       {[...byType.entries()].map(([type, list]) => (
@@ -294,7 +294,7 @@ export function EntryForm({ draftId }: { draftId?: string }) {
                       {...register(`lines.${i}.debit`)}
                       inputMode="decimal"
                       placeholder="0.00"
-                      className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-right font-mono"
+                      className="w-full rounded-lg text-slate-900 border border-slate-300 px-2 py-1.5 text-sm text-right font-mono"
                     />
                   </td>
                   <td className="py-2 pr-2">
@@ -302,7 +302,7 @@ export function EntryForm({ draftId }: { draftId?: string }) {
                       {...register(`lines.${i}.credit`)}
                       inputMode="decimal"
                       placeholder="0.00"
-                      className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-right font-mono"
+                      className="w-full rounded-lg text-slate-900 border border-slate-300 px-2 py-1.5 text-sm text-right font-mono"
                     />
                   </td>
                   <td className="py-2">

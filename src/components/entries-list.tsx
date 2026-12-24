@@ -2,11 +2,20 @@
 
 import { Fragment, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
+import { defaultFilter, resolveRange } from "@/lib/period-range";
+import { PeriodFilterBar } from "@/components/period-filter";
 
 export function EntriesList({ isAdmin }: { isAdmin: boolean }) {
+  const [filter, setFilter] = useState(() => defaultFilter());
+  const range = resolveRange(filter);
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const q = trpc.journal.list.useQuery({ page, pageSize });
+  const q = trpc.journal.list.useQuery({
+    page,
+    pageSize,
+    startPeriod: range.startPeriod,
+    endPeriod: range.endPeriod,
+  });
   const voidMutation = trpc.journal.void.useMutation();
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -19,6 +28,13 @@ export function EntriesList({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="space-y-4">
+      <PeriodFilterBar
+        value={filter}
+        onChange={(f) => {
+          setFilter(f);
+          setPage(1);
+        }}
+      />
       <p className="text-sm text-slate-500">共 {total} 筆正式分錄（已鏈入防竄改雜湊鏈）</p>
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <table className="w-full text-sm">

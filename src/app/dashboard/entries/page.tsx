@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { auth } from "@/auth";
 import { EntriesList } from "@/components/entries-list";
 
-export const metadata = { title: "分錄列表 — TAccounts" };
+export const metadata = { title: "日記簿 — TAccounts" };
 export const instant = false;
 
 export default async function EntriesPage() {
@@ -11,7 +11,7 @@ export default async function EntriesPage() {
   const isAdmin = session?.activeRole === "ADMIN" || session?.activeRole === "OWNER";
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold text-slate-900">分錄列表</h1>
+      <h1 className="text-xl font-bold text-slate-900">日記簿</h1>
       <EntriesList isAdmin={isAdmin} />
     </div>
   );
